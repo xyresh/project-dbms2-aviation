@@ -5,7 +5,10 @@ from math import radians, sin, cos, sqrt, atan2
 TURNAROUND_MINUTES = 30  # time on ground before next departure
 REPOSITION_BUFFER = 15   # extra minutes for taxi/climb/descend etc.
 
-
+#
+#   Reconfigure for your own system
+#  
+#
 def get_connection():
     return psycopg2.connect(
         host="localhost",
@@ -13,7 +16,12 @@ def get_connection():
         user="mrayo",
         password="1111"
     )
-
+#
+#
+#
+#
+#
+#
 
 # --- Utility: distance calculation ---
 def distance_nm(lat1, lon1, lat2, lon2):
@@ -46,12 +54,6 @@ def get_aircraft(conn):
             SELECT registration, registration || ' (' || model || ')' 
             FROM aircraft ORDER BY registration
         """)
-        return cur.fetchall()
-
-
-def get_airlines(conn):
-    with conn.cursor() as cur:
-        cur.execute("SELECT airline_id, name FROM airline ORDER BY name")
         return cur.fetchall()
 
 
@@ -200,7 +202,7 @@ def _validate_aircraft_schedule(conn, registration, origin, destination,
             )
 
 
-def insert_flight(conn, flight_no, airline_id, origin, destination, registration, dep_time):
+def insert_flight(conn, flight_no, origin, destination, registration, dep_time):
     """Insert new flight after validating aircraft schedule."""
     with conn.cursor() as cur:
         cur.execute("SELECT latitude, longitude FROM airport WHERE code=%s", (origin,))
@@ -217,15 +219,15 @@ def insert_flight(conn, flight_no, airline_id, origin, destination, registration
     with conn.cursor() as cur:
         cur.execute("""
             INSERT INTO flight (
-                flight_no, airline_id, origin, destination,
+                flight_no, origin, destination,
                 aircraft_registration, departure_time, arrival_time, distance_nm
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """, (flight_no, airline_id, origin, destination, registration, dep_time, arr_time, distance))
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (flight_no, origin, destination, registration, dep_time, arr_time, distance))
     conn.commit()
 
 
-def update_flight(conn, flight_no, airline_id, origin, destination, registration, dep_time):
+def update_flight(conn, flight_no, origin, destination, registration, dep_time):
     """Update flight, with same validation as insert."""
     with conn.cursor() as cur:
         cur.execute("SELECT latitude, longitude FROM airport WHERE code=%s", (origin,))
@@ -243,15 +245,14 @@ def update_flight(conn, flight_no, airline_id, origin, destination, registration
     with conn.cursor() as cur:
         cur.execute("""
             UPDATE flight
-            SET airline_id=%s,
-                origin=%s,
+            SET origin=%s,
                 destination=%s,
                 aircraft_registration=%s,
                 departure_time=%s,
                 arrival_time=%s,
                 distance_nm=%s
             WHERE flight_no=%s
-        """, (airline_id, origin, destination, registration, dep_time, arr_time, distance, flight_no))
+        """, (origin, destination, registration, dep_time, arr_time, distance, flight_no))
     conn.commit()
 
 
@@ -265,7 +266,6 @@ def list_flights(conn):
     with conn.cursor() as cur:
         cur.execute("""
             SELECT f.flight_no,
-                   al.name,
                    f.origin,
                    f.destination,
                    f.departure_time,
@@ -274,7 +274,6 @@ def list_flights(conn):
                    at.model,
                    f.distance_nm
             FROM flight f
-            JOIN airline al ON f.airline_id = al.airline_id
             JOIN aircraft a ON f.aircraft_registration = a.registration
             JOIN aircraft_type at ON a.model = at.model
             ORDER BY f.departure_time DESC

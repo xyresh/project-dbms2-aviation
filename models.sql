@@ -1,8 +1,4 @@
--- Airlines
-CREATE TABLE airline (
-    airline_id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE
-);
+-- models.sql
 
 -- Airports (IATA code is unique and meaningful → PK)
 CREATE TABLE airport (
@@ -22,16 +18,16 @@ CREATE TABLE aircraft_type (
 );
 
 -- Aircraft (registration numbers are globally unique → PK)
+-- Removed: airline_id reference
 CREATE TABLE aircraft (
     registration TEXT PRIMARY KEY,
-    model TEXT NOT NULL REFERENCES aircraft_type(model),
-    airline_id INT NOT NULL REFERENCES airline(airline_id)
+    model TEXT NOT NULL REFERENCES aircraft_type(model)
 );
 
 -- Flights (flight number + departure date = unique → PK)
+-- Removed: airline_id reference
 CREATE TABLE flight (
     flight_no TEXT PRIMARY KEY,
-    airline_id INT NOT NULL REFERENCES airline(airline_id),
     origin CHAR(3) NOT NULL REFERENCES airport(code),
     destination CHAR(3) NOT NULL REFERENCES airport(code),
     aircraft_registration TEXT NOT NULL REFERENCES aircraft(registration),

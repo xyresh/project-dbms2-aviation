@@ -27,8 +27,7 @@ class MainMenu(npyscreen.Form):
         self.add(npyscreen.FixedText, value="flight management CRS", editable=False)
         self.add(npyscreen.ButtonPress, name="Add Flight",
                  when_pressed_function=lambda: self.parentApp.switchForm("ADD_FLIGHT"))
-        #self.add(npyscreen.ButtonPress, name="View Flights",
-        #         when_pressed_function=lambda: self.parentApp.switchForm("VIEW_FLIGHTS"))
+
         self.add(npyscreen.ButtonPress, name="Manage Flights",
                  when_pressed_function=lambda: self.parentApp.switchForm("MANAGE_FLIGHTS"))
         self.add(npyscreen.ButtonPress, name="Query Flights",
@@ -53,16 +52,10 @@ class AddFlightForm(BaseForm):
         self.flight_no = self.add(npyscreen.TitleText, name="Flight No:")
 
         # --- Dropdown data from DB ---
-        self.airlines = db.get_airlines(conn)
         self.airports = db.get_airports(conn)
         self.aircraft = db.get_aircraft(conn)
 
         # --- Combos ---
-        self.airline = self.add(
-            npyscreen.TitleCombo,
-            name="Airline [Enter]:",
-            values=[a[1] for a in self.airlines],
-        )
         self.origin = self.add(
             npyscreen.TitleCombo,
             name="Origin [Enter]:",
@@ -123,8 +116,9 @@ class AddFlightForm(BaseForm):
             flight_no = data["flight_no"]
 
             with conn.cursor() as cur:
+                # Removed airline_id from selection
                 cur.execute("""
-                    SELECT f.flight_no, f.airline_id, f.origin, f.destination,
+                    SELECT f.flight_no, f.origin, f.destination,
                            f.aircraft_registration, f.departure_time
                     FROM flight f WHERE f.flight_no=%s
                 """, (flight_no,))
@@ -135,16 +129,15 @@ class AddFlightForm(BaseForm):
                 self.parentApp.switchFormPrevious()
                 return
 
-            # Populate fields
+            # Populate fields (indices shifted because airline_id was removed)
             self.original_no = row[0]
             self.flight_no.value = row[0]
-            self.dep_date.value = row[5].date()
-            self.dep_hour.value = row[5].strftime("%H:%M")
+            self.dep_date.value = row[4].date()
+            self.dep_hour.value = row[4].strftime("%H:%M")
 
-            self.airline.value = next((i for i, a in enumerate(self.airlines) if a[0] == row[1]), 0)
-            self.origin.value = next((i for i, a in enumerate(self.airports) if a[0] == row[2]), 0)
-            self.destination.value = next((i for i, a in enumerate(self.airports) if a[0] == row[3]), 0)
-            self.aircraft_sel.value = next((i for i, a in enumerate(self.aircraft) if a[0] == row[4]), 0)
+            self.origin.value = next((i for i, a in enumerate(self.airports) if a[0] == row[1]), 0)
+            self.destination.value = next((i for i, a in enumerate(self.airports) if a[0] == row[2]), 0)
+            self.aircraft_sel.value = next((i for i, a in enumerate(self.aircraft) if a[0] == row[3]), 0)
 
             # Enable delete button when editing
             self.delete_button.hidden = False
@@ -153,7 +146,7 @@ class AddFlightForm(BaseForm):
             self.is_edit = False
             self.original_no = None
             self.flight_no.value = ""
-            self.airline.value = self.origin.value = self.destination.value = self.aircraft_sel.value = 0
+            self.origin.value = self.destination.value = self.aircraft_sel.value = 0
             self.dep_date.value = now.date()
             self.dep_hour.value = now.strftime("%H:%M")
 
@@ -171,7 +164,6 @@ class AddFlightForm(BaseForm):
 
         # --- Resolve selections ---
         try:
-            airline_id = self.airlines[self.airline.value][0]
             origin = self.airports[self.origin.value][0]
             destination = self.airports[self.destination.value][0]
             registration = self.aircraft[self.aircraft_sel.value][0]
@@ -196,13 +188,13 @@ class AddFlightForm(BaseForm):
         # --- Save to database ---
         try:
             if self.is_edit:
-                db.update_flight(conn, self.original_no, airline_id, origin, destination, registration, dep_time)
+                db.update_flight(conn, self.original_no, origin, destination, registration, dep_time)
                 npyscreen.notify_confirm(f"Flight {self.original_no} updated successfully.", title="Success")
             else:
                 if db.flight_exists(conn, flight_no):
                     npyscreen.notify_confirm("Flight already exists!", title="Error")
                     return
-                db.insert_flight(conn, flight_no, airline_id, origin, destination, registration, dep_time)
+                db.insert_flight(conn, flight_no, origin, destination, registration, dep_time)
                 npyscreen.notify_confirm(f"Flight {flight_no} added successfully.", title="Success")
         except ValueError as e:
             npyscreen.notify_confirm(str(e), title="Schedule Conflict")
@@ -234,47 +226,6 @@ class AddFlightForm(BaseForm):
         self.parentApp.edit_data = None
         self.parentApp.switchForm("MAIN")
 
-# --- View Flights Form ---
-#class ViewFlightsForm(BaseForm):
-    def create(self):
-        self.name = "View Flights"
-        super().create()
-
-        self.header = self.add(npyscreen.FixedText,
-            value=" FLT NO   | AIRLINE        | ROUTE          | DEPARTURE       | ARRIVAL         | DIST (NM) ",
-            color="LABEL", editable=False,
-        )
-
-        self.flight_list = self.add(npyscreen.MultiLine,
-            values=[], editable=True, max_height=-5, scroll_exit=True,
-        )
-
-        # Add scrolling handlers
-        self.flight_list.add_handlers({
-            259: self.flight_list.h_cursor_line_up,    # ↑
-            258: self.flight_list.h_cursor_line_down  # ↓
-        })
-
-
-        self.footer = self.add(npyscreen.FixedText, rely=-4, color="CAUTIONHL", editable=False)
-        self.add_back_button(name="[Back to Main Menu]")
-
-    def beforeEditing(self):
-        self.refresh_data()
-        self.display()
-
-    def refresh_data(self):
-        flights = db.list_flights(conn)
-        total = len(flights)
-        rows = [
-            f"{f[0]:<8} | {f[1][:14]:<14} | {f[2]}→{f[3]:<10} | "
-            f"{f[4]:%Y-%m-%d %H:%M} | {f[5]:%Y-%m-%d %H:%M} | {f[8]:>8.0f}"
-            for f in flights
-        ]
-        self.flight_list.values = rows or ["No flights scheduled."]
-        self.footer.value = f"🞄 [↑↓] Scroll  🞄 [PgUp/PgDn] Page  🞄 Total Flights: {total}"
-        self.display()
-
 
 # --- Manage Flights Form ---
 class ManageFlightsForm(BaseForm):
@@ -282,8 +233,9 @@ class ManageFlightsForm(BaseForm):
         self.name = "Manage Flights"
         super().create()
 
+        # UPDATED HEADER: Added 'AIRCRAFT' column
         self.header = self.add(npyscreen.FixedText,
-            value=" FLT NO   | AIRLINE        | ROUTE          | DEPARTURE       | ARRIVAL         | DIST (NM) ",
+            value=" FLT NO   | AIRCRAFT | ROUTE          | DEPARTURE       | ARRIVAL         | DIST (NM) ",
             color="LABEL", editable=False,
         )
 
@@ -293,8 +245,8 @@ class ManageFlightsForm(BaseForm):
         self.flight_list.add_handlers({
             "d": self.delete_selected,
             "e": self.edit_selected,
-            259: self.flight_list.h_cursor_line_up,    # ↑
-            258: self.flight_list.h_cursor_line_down  # ↓
+            259: self.flight_list.h_cursor_line_up,    # up arrow
+            258: self.flight_list.h_cursor_line_down  # down arrow
         })
 
         self.footer = self.add(npyscreen.FixedText, rely=-4, color="CAUTIONHL", editable=False)
@@ -307,11 +259,15 @@ class ManageFlightsForm(BaseForm):
     def refresh_data(self):
         self.flights = db.list_flights(conn)
         total = len(self.flights)
+        
+        # UPDATED ROW FORMATTING
+        # We added f[5] (aircraft_registration) to the string
         rows = [
-            f"{f[0]:<8} | {f[1][:14]:<14} | {f[2]}→{f[3]:<10} | "
-            f"{f[4]:%Y-%m-%d %H:%M} | {f[5]:%Y-%m-%d %H:%M} | {f[8]:>8.0f}"
+            f"{f[0]:<8} | {f[5]:<8} | {f[1]}→{f[2]:<10} | "
+            f"{f[3]:%Y-%m-%d %H:%M} | {f[4]:%Y-%m-%d %H:%M} | {f[7]:>8.0f}"
             for f in self.flights
         ]
+        
         self.flight_list.values = rows or ["No flights available."]
         self.footer.value = f"🞄 [↑↓] Scroll  🞄 [E] Edit  🞄 [D] Delete  🞄 Total Flights: {total}"
         self.display()
@@ -337,7 +293,7 @@ class ManageFlightsForm(BaseForm):
 
 class QueryFlightsForm(BaseForm):
     def create(self):
-        self.name = "Dynamic Flight Query Builder"
+        self.name = "Create Query"
         super().create()
 
         # --- Safety: ensure enough space ---
@@ -349,7 +305,7 @@ class QueryFlightsForm(BaseForm):
         # --- Help Text ---
         self.add(
             npyscreen.FixedText,
-            value="Add filters → Execute Query. Leave blank fields to ignore them.",
+            value="Add filters -> Execute Query. Leave blank fields to ignore them.",
             color="LABEL",
             editable=False,
         )
@@ -363,9 +319,6 @@ class QueryFlightsForm(BaseForm):
             ("Departure Time", "f.departure_time"),
             ("Arrival Time", "f.arrival_time"),
             ("Distance (NM)", "f.distance_nm"),
-
-            # --- Airlines ---
-            ("Airline Name", "a.name"),
 
             # --- Aircraft ---
             ("Aircraft Registration", "ac.registration"),
@@ -416,7 +369,7 @@ class QueryFlightsForm(BaseForm):
         )
         self.exec_btn = self.add(
             npyscreen.ButtonPress,
-            name="[▶] Execute Query",
+            name="[>] Execute Query",
             relx=42,
             rely=13,
             when_pressed_function=self.run_query,
@@ -537,9 +490,9 @@ class QueryFlightsForm(BaseForm):
             params.append(val)
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        
         query = f"""
             SELECT f.flight_no,
-                   a.name AS airline,
                    f.origin,
                    f.destination,
                    f.departure_time,
@@ -550,7 +503,6 @@ class QueryFlightsForm(BaseForm):
                    ao.name AS origin_name,
                    ad.name AS dest_name
             FROM flight f
-            JOIN airline a ON f.airline_id = a.airline_id
             JOIN aircraft ac ON f.aircraft_registration = ac.registration
             JOIN aircraft_type t ON ac.model = t.model
             JOIN airport ao ON f.origin = ao.code
@@ -570,10 +522,11 @@ class QueryFlightsForm(BaseForm):
         if not rows:
             self.results.values = ["(No results found.)"]
         else:
+            # 0:flt_no, 1:origin, 2:dest, 3:dep, 4:arr, 5:dist, 6:reg, 7:type, 8:orig_name, 9:dest_name
             self.results.values = [
-                f"{r[0]:<8} | {r[1][:14]:<14} | {r[8][:8]:<8} | "
-                f"{r[9][:10]:<10} | {r[10][:10]:<10} | {r[4]:%Y-%m-%d %H:%M} | "
-                f"{r[5]:%H:%M} | {r[6]:>7.0f} NM"
+                f"{r[0]:<8} | {r[7][:8]:<8} | "
+                f"{r[8][:10]:<10} | {r[9][:10]:<10} | {r[3]:%Y-%m-%d %H:%M} | "
+                f"{r[4]:%H:%M} | {r[5]:>7.0f} NM"
                 for r in rows
             ]
 
@@ -584,14 +537,11 @@ class QueryFlightsForm(BaseForm):
         self.display()
 
 
-
-
 # --- App ---
 class AirlineApp(npyscreen.NPSAppManaged):
     def onStart(self):
         self.addForm("MAIN", MainMenu)
         self.addForm("ADD_FLIGHT", AddFlightForm)
-        #self.addForm("VIEW_FLIGHTS", ViewFlightsForm)
         self.addForm("QUERY_FLIGHTS", QueryFlightsForm)
         self.addForm("MANAGE_FLIGHTS", ManageFlightsForm)
 
